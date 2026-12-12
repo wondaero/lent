@@ -41,7 +41,7 @@ watch(tab, (v) => { try { localStorage.setItem(TAB_KEY, v) } catch {} })
 
 /* 인쇄물 미리보기는 테마와 무관하게 흰 종이 + 검정 글자 */
 .print-page .preview { overflow: auto; display: grid; gap: 18px; justify-content: safe center; padding-bottom: 24px; }
-.print-page .sheet { width: 210mm; height: 297mm; background: #fff; color: #000; box-shadow: var(--shadow); display: grid; align-content: start; overflow: hidden; }
+.print-page .sheet { position: relative; width: 210mm; height: 297mm; background: #fff; color: #000; box-shadow: var(--shadow); display: grid; align-content: start; overflow: hidden; }
 .print-page .label { outline: 1px dashed #c8c8c8; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1em; line-height: 1.15; font-weight: 700; font-family: 'Malgun Gothic', sans-serif; overflow: hidden; }
 .print-page .label.used { background: repeating-linear-gradient(45deg, #fafafa, #fafafa 4px, #f0f0f0 4px, #f0f0f0 8px); }
 /* 첫 장의 칸을 누르면 그 칸부터 인쇄(쓰다 남은 라벨지). 화면에서만 표시 */
