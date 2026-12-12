@@ -43,7 +43,7 @@ async function loadState() {
   try { state.value = await books.barcodeState(); autoStart() } catch (e) { toast.error(e) }
 }
 onMounted(loadState)
-// 기본 장수 = 라벨지 한 장(건너뛸 칸 제외)
+// 기본 개수 = 라벨지 한 장(건너뛸 칸 제외)
 watch([perPage, skip], () => { count.value = perPage.value - skip.value }, { immediate: true })
 
 // "EM00000010" 또는 숫자만 입력해도 됨
@@ -94,6 +94,9 @@ const printWin = () => window.print()
 async function printOk() {
   await printing.value?.ready
   printing.value = null
+  // 출력이 끝나면 시작 칸은 1번째로(사용자 결정 2026-12-12): 쓰다 남은 라벨지를 채웠으면 다음은 새 라벨지인데,
+  // 시작 칸이 남아 있으면 새 라벨지의 앞 칸이 버려졌다. 개수도 한 장 분량으로 돌아간다(위 watch)
+  s.skip = 0
   autoStart()
   toast('바코드 라벨 출력을 완료했습니다.')
 }
@@ -132,14 +135,14 @@ onBeforeRouteLeave(() => {
             <button type="button" class="btn sm" :disabled="!state || start === state.next" @click="autoStart">자동</button>
           </label>
           <label class="line">
-            <span class="lbl">장수</span>
+            <span class="lbl">개수</span>
             <input v-model.number="count" class="input num count" type="number" min="1" :max="MAX" :disabled="!!printing" />
             <button type="button" class="btn sm" @click="count = perPage">한 장({{ perPage }})</button>
           </label>
           <p class="sheet-note">마지막 출력 번호 <b class="num">{{ state ? fmtRegNo(state.lastIssued) : '…' }}</b> · 시작 번호는 자동으로 채워지며 직접 고칠 수 있습니다.</p>
-          <p v-if="codes.length" class="sheet-note"><b class="num">{{ codes[0] }}</b> ~ <b class="num">{{ codes.at(-1) }}</b> · {{ codes.length }}장</p>
+          <p v-if="codes.length" class="sheet-note"><b class="num">{{ codes[0] }}</b> ~ <b class="num">{{ codes.at(-1) }}</b> · {{ codes.length }}개</p>
           <p v-if="rangeNote" class="sheet-note" :class="{ 't-warn': rangeNote.tone === 'warn' }">{{ rangeNote.text }}</p>
-          <p v-else class="sheet-note t-red">번호를 확인해주세요. (한 번에 최대 {{ MAX }}장)</p>
+          <p v-else class="sheet-note t-red">번호를 확인해주세요. (한 번에 최대 {{ MAX }}개)</p>
         </div>
       </section>
 
@@ -149,13 +152,13 @@ onBeforeRouteLeave(() => {
           <LabelSheetFields :s="s" />
           <label class="check"><input v-model="s.showLibrary" type="checkbox" /> 도서관 이름 표시</label>
           <PrintTip />
-          <button class="btn primary lg" :disabled="!codes.length" @click="print">인쇄 ({{ codes.length }}장 · A4 {{ pages.length }}매)</button>
+          <button class="btn primary lg" :disabled="!codes.length" @click="print">인쇄 ({{ codes.length }}개 · A4 {{ pages.length }}장)</button>
         </div>
       </section>
     </div>
 
     <PrintCheckDialog :open="!!printing" :cancel-label="printing?.reserved ? '인쇄 안 함 (번호 되돌리기)' : '인쇄 안 함'" @ok="printOk" @retry="printWin" @cancel="printCancel">
-      <p v-if="printing"><b class="num">{{ printing.codes[0] }}</b> ~ <b class="num">{{ printing.codes.at(-1) }}</b> · {{ printing.codes.length }}장</p>
+      <p v-if="printing"><b class="num">{{ printing.codes[0] }}</b> ~ <b class="num">{{ printing.codes.at(-1) }}</b> · {{ printing.codes.length }}개</p>
       <p>라벨이 칸에 맞게, 바코드가 선명하게 나왔나요?</p>
     </PrintCheckDialog>
 

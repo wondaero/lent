@@ -2,11 +2,14 @@
 // 라벨 출력. 라벨지가 두 종류라 탭으로 나눈다.
 // 업무 순서: ① 바코드 라벨을 번호순으로 미리 출력 → ② 책에 붙이고 도서 등록(바코드 스캔) → ③ 모인 청구기호 라벨 출력
 import { ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import SpineLabels from './print/SpineLabels.vue'
 import BarcodeLabels from './print/BarcodeLabels.vue'
 
 const TAB_KEY = 'lent.printTab'
-const tab = ref((() => { try { return localStorage.getItem(TAB_KEY) || 'spine' } catch { return 'spine' } })())
+// ?tab=spine|barcode로 들어오면 그 탭(도서 등록 화면의 "라벨 출력하러 가기"), 아니면 마지막에 보던 탭
+const route = useRoute()
+const tab = ref(['spine', 'barcode'].includes(route.query.tab) ? route.query.tab : (() => { try { return localStorage.getItem(TAB_KEY) || 'spine' } catch { return 'spine' } })())
 watch(tab, (v) => { try { localStorage.setItem(TAB_KEY, v) } catch {} })
 </script>
 
@@ -41,7 +44,7 @@ watch(tab, (v) => { try { localStorage.setItem(TAB_KEY, v) } catch {} })
 
 /* 인쇄물 미리보기는 테마와 무관하게 흰 종이 + 검정 글자 */
 .print-page .preview { overflow: auto; display: grid; gap: 18px; justify-content: safe center; padding-bottom: 24px; }
-.print-page .sheet { width: 210mm; height: 297mm; background: #fff; color: #000; box-shadow: var(--shadow); display: grid; align-content: start; overflow: hidden; }
+.print-page .sheet { position: relative; width: 210mm; height: 297mm; background: #fff; color: #000; box-shadow: var(--shadow); display: grid; align-content: start; overflow: hidden; }
 .print-page .label { outline: 1px dashed #c8c8c8; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1em; line-height: 1.15; font-weight: 700; font-family: 'Malgun Gothic', sans-serif; overflow: hidden; }
 .print-page .label.used { background: repeating-linear-gradient(45deg, #fafafa, #fafafa 4px, #f0f0f0 4px, #f0f0f0 8px); }
 /* 첫 장의 칸을 누르면 그 칸부터 인쇄(쓰다 남은 라벨지). 화면에서만 표시 */
