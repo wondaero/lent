@@ -158,6 +158,9 @@ async function printOk() {
     const left = printing.value.books.length - ok.length
     await books.markLabelPrinted(ok.map((b) => b.id))
     printing.value = null
+    // 출력이 끝나면 시작 칸은 1번째로(사용자 결정 2026-12-12): 쓰다 남은 라벨지를 채웠으면 다음은 새 라벨지인데,
+    // 시작 칸이 남아 있으면 새 라벨지의 앞 칸이 버려졌다
+    s.skip = 0
     toast(left ? `${ok.length}권을 출력 완료로 표시했습니다. 안 나온 ${left}권은 미출력 목록에 남습니다.` : '출력 완료로 표시했습니다.')
     loadUnprinted()
   } catch (e) { toast.error(e) }
