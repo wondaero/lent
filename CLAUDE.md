@@ -313,19 +313,10 @@
 
 마지막 갱신 2026-12-12. 끝난 항목은 지운다.
 
-- **코드 검토 마이그레이션 적용(아직 안 함, 2026-12-12).** 권한 정책을 `(select is_staff())`로 감싸 쿼리당 한 번만 검사(성능) + 지난 반납 예정일 대출 거부. 아래 0번(등록중)과 같은 `loans_process`를 다시 정의하지만 이 파일에도 등록중 검사가 들어 있어 순서는 상관없다. 0번과 함께 적용하면 된다.
-  ```bash
-  npx supabase@latest db query --remote --yes -f supabase/migrations/20261212120000_review_rls_due.sql
-  npx supabase@latest migration repair 20261212120000 --status applied --remote --yes
-  ```
-- **시험 데이터(2026-12-12): 실제 DB에서 책 1000권을 라벨 미출력으로 바꿔 둠**(라벨 화면 확인용). 바꾼 id는 `public.label_test_backup`(RLS 잠금). 되돌리기: `update public.books set spine_label_printed = true where id in (select id from public.label_test_backup); drop table public.label_test_backup;`
+- **마이그레이션 `20261114120000`(등록중)·`20261212120000`(권한 성능·지난 예정일)은 2026-12-12 적용함**(관리 API로 실행 + `schema_migrations` 기록). 확인: 정책 11개 모두 `(select is_staff())`, 지난 예정일·등록중 책 대출 거부, 정상 대출 통과(시험 후 롤백), anon은 테이블 거부, 직원 아닌 로그인은 0건.
+- **시험 데이터(2026-12-12): 실제 DB에서 책 1000권을 라벨 미출력으로 바꿔 둠**(라벨 화면 확인용). 등록중 마이그레이션을 적용해서 **이 1000권은 지금 등록중(대출 불가)**이다. 새 라벨 화면을 실제 데이터로 본 뒤 되돌린다. 바꾼 id는 `public.label_test_backup`(RLS 잠금). 되돌리기: `update public.books set spine_label_printed = true where id in (select id from public.label_test_backup); drop table public.label_test_backup;`
 
-0. **등록중 마이그레이션 적용(아직 안 함, 2026-11-14).** 적용 전에는 화면만 막고 DB는 라벨 미출력 책 대출을 허용하며, 메인에 "등록중" 대신 "대출가능"으로 보인다.
-   ```bash
-   npx supabase@latest db query --remote --yes -f supabase/migrations/20261114120000_registering_status.sql
-   npx supabase@latest migration repair 20261114120000 --status applied --remote --yes
-   ```
-   - 적용 뒤 확인: 옛 시스템에서 라벨 "미출력"으로 넘어온 책이 모두 등록중으로 바뀐다. 대시보드 "라벨 미출력" 숫자를 보고, 실제로는 서가에 있는 옛 책이 많으면 그 책들을 출력 완료로 일괄 처리할지 사용자에게 묻는다.
+0. **이관 뒤 확인(등록중):** 옛 시스템에서 라벨 "미출력"으로 넘어온 책은 모두 등록중(대출 불가)이 된다. 대시보드 "라벨 미출력" 숫자를 보고, 실제로는 서가에 있는 옛 책이 많으면 출력 완료로 일괄 처리할지 사용자에게 묻는다.
 
 1. 공개 함수 마이그레이션은 2026-11-13 적용함. 공개 키로 확인: 장서 8,889 · 회원 181(DB 값), 띄어쓰기 무시 검색, 신간 30일, 테이블·업무 함수 직접 호출은 거부. 관리자가 게시한 글은 메인에 나오고 임시저장은 안 나옴(실제 DB에서 시험 후 되돌림).
 2. **실제 데이터로 메인 확인(남은 것)**(`npm run dev:live` → http://localhost:5173/):
