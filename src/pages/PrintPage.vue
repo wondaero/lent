@@ -2,11 +2,14 @@
 // 라벨 출력. 라벨지가 두 종류라 탭으로 나눈다.
 // 업무 순서: ① 바코드 라벨을 번호순으로 미리 출력 → ② 책에 붙이고 도서 등록(바코드 스캔) → ③ 모인 청구기호 라벨 출력
 import { ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import SpineLabels from './print/SpineLabels.vue'
 import BarcodeLabels from './print/BarcodeLabels.vue'
 
 const TAB_KEY = 'lent.printTab'
-const tab = ref((() => { try { return localStorage.getItem(TAB_KEY) || 'spine' } catch { return 'spine' } })())
+// ?tab=spine|barcode로 들어오면 그 탭(도서 등록 화면의 "라벨 출력하러 가기"), 아니면 마지막에 보던 탭
+const route = useRoute()
+const tab = ref(['spine', 'barcode'].includes(route.query.tab) ? route.query.tab : (() => { try { return localStorage.getItem(TAB_KEY) || 'spine' } catch { return 'spine' } })())
 watch(tab, (v) => { try { localStorage.setItem(TAB_KEY, v) } catch {} })
 </script>
 

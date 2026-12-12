@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { books, loans } from '@/api'
-import { BOOK_STATUS, HOLD_REASONS, REGISTERING } from '@/lib/constants'
+import { BOOK_STATUS, HOLD_REASONS, LABEL_SHEET_ALERT, REGISTERING } from '@/lib/constants'
 import { callNumberLines, dueOf, fmtDate, fmtDateTime, overdueDays } from '@/lib/format'
 import { makeAuthorMark } from '@/lib/callNumber'
 import { useLeaveGuard } from '@/lib/useLeaveGuard'
@@ -60,7 +60,13 @@ function confirmUnissued() {
 }
 async function newEntry() {
   barcode.value = await books.barcodeState()
+  loadUnprinted()
   nextTick(() => regInput.value?.focus())
+}
+// 청구기호 라벨 미출력 권수: 한 장 분량이 모이면 라벨 출력을 권하는 알림(등록은 막지 않음). 실패해도 등록에는 지장 없으므로 조용히 넘김
+const unprinted = ref(0)
+async function loadUnprinted() {
+  try { unprinted.value = (await books.list({ label: 'unprinted', perPage: 1 })).total } catch {}
 }
 
 onMounted(async () => {
@@ -377,6 +383,10 @@ const preview = computed(() => callNumberLines(form))
         </div>
       </section>
       <div class="actions">
+        <p v-if="!isEdit && unprinted >= LABEL_SHEET_ALERT" class="label-alert">
+          라벨 미출력 <b class="num">{{ unprinted }}</b>권 · 한 장 분량이 모였습니다.
+          <router-link :to="{ path: '/print', query: { tab: 'spine' } }">라벨 출력하러 가기</router-link>
+        </p>
         <button class="btn primary lg" type="submit" :disabled="busy">{{ isEdit ? '저장' : '등록' }}</button>
         <button v-if="!isEdit" class="btn lg secondary" type="button" :disabled="busy" @click="saveAndNew">등록 후 계속</button>
         <button v-if="isEdit" class="btn danger lg" type="button" @click="askRemove">삭제</button>
@@ -489,6 +499,8 @@ const preview = computed(() => callNumberLines(form))
 .to-print { margin-left: 6px; }
 .reg-tip { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12.5px; color: var(--text-3); }
 .actions { display: grid; gap: 8px; }
+.label-alert { margin: 0 0 4px; padding: 10px 12px; border-radius: 8px; background: var(--brand-soft); font-size: 13.5px; line-height: 1.5; }
+.label-alert a { color: var(--brand-ink); font-weight: 600; white-space: nowrap; }
 @media (max-width: 900px) {
   .layout { grid-template-columns: 1fr; }
   .side { position: static; }
