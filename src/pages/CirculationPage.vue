@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, onActivated, onDeactivated, ref, shallowRef, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { members, loans } from '@/api'
 import { MEMBER_STATUS, bookStatusText, isRegistering } from '@/lib/constants'
 import { normalizeRegNo } from '@/lib/regNo'
@@ -9,6 +9,7 @@ import { useToday } from '@/lib/useToday'
 import { toast } from '@/stores/toast'
 import KdcTag from '@/components/KdcTag.vue'
 import LoanActionDialog from '@/components/LoanActionDialog.vue'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 
 // 대출/반납 통합 (위 → 아래 한 흐름)
 //   스캔 → 처리 목록(대출 중이면 '반납', 아니면 '대출'로 자동 분류)
@@ -19,6 +20,7 @@ import LoanActionDialog from '@/components/LoanActionDialog.vue'
 defineOptions({ name: 'CirculationPage' })
 
 const route = useRoute()
+const router = useRouter()
 const scanInput = ref(null)
 const memberInput = ref(null)
 
@@ -76,6 +78,8 @@ const problem = computed(() => {
   if (!member.value) return '대출할 회원을 선택해주세요.'
   if (blocked.value) return blocked.value
   if (overLimit.value) return `대출 한도 초과 (${afterCount.value} / ${member.value.loan_limit}권)`
+  if (!dueDate.value) return '반납 예정일을 지정해주세요.'
+  if (dueDate.value < today.value) return '반납 예정일은 오늘 이후여야 합니다.'
   return ''
 })
 // 회원의 대출 목록을 받는 중에는 처리 금지(한도·연체 확인이 빈 목록 기준으로 통과되는 것 방지)
@@ -196,10 +200,22 @@ async function onExtended() {
 
 /* ───── 처리 ───── */
 // mode: 'all'(반납+대출) | 'returns'(반납만)
-async function processQueue(mode = 'all') {
+// 연체 도서가 있는 회원에게 대출할 때 확인. 브라우저 confirm()은 Enter가 [확인]이라
+// 경고를 못 보고 다음 책을 스캔하면 스캐너의 Enter로 대출이 확정됐다 → 커서가 [취소]에 있는 확인 창
+const overdueAsk = ref(false)
+function confirmOverdue() {
+  overdueAsk.value = false
+  processQueue('all', true)
+}
+function cancelOverdue() {
+  overdueAsk.value = false
+  focusScan()
+}
+
+async function processQueue(mode = 'all', overdueOk = false) {
   if (mode === 'all' ? !canProcess.value : !(returns.value.length && !busy.value)) return
   const doLend = mode === 'all' && lends.value.length > 0
-  if (doLend && keptOverdue.value.length && !confirm(`연체 중인 도서가 ${keptOverdue.value.length}권 있습니다. 그래도 대출하시겠습니까?`)) return
+  if (doLend && keptOverdue.value.length && !overdueOk) { overdueAsk.value = true; return }
   busy.value = true
   const who = member.value
   // 이번에 보내는 줄만 기억 → 응답을 기다리는 사이 새로 스캔한 책은 목록에 남긴다
@@ -230,16 +246,20 @@ async function processQueue(mode = 'all') {
 
 // Ctrl+Enter: 어디서든 처리하기
 function onKey(e) {
-  if (extendTarget.value) return
+  if (extendTarget.value || overdueAsk.value) return
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); processQueue('all') }
 }
 // keep-alive라서 다른 화면에 있는 동안에는 단축키를 떼어 둔다(onActivated는 처음 열 때도 실행됨)
 onActivated(async () => {
   window.addEventListener('keydown', onKey)
   // 회원 화면의 [대출하기]로 들어온 경우(?member=) 그 회원을 선택
+  // 주소에서 ?member=는 바로 지운다: 남아 있으면 대출 처리로 회원을 비운 뒤 [뒤로]로 다시 왔을 때 그 회원이 또 선택됨
   const id = route.query.member
-  if (id && String(member.value?.id) !== String(id)) {
-    try { await selectMember(await members.get(id)) } catch (e) { toast.error(e) }
+  if (id) {
+    router.replace({ query: { ...route.query, member: undefined } })
+    if (String(member.value?.id) !== String(id)) {
+      try { await selectMember(await members.get(id)) } catch (e) { toast.error(e) }
+    }
   }
   focusScan()
 })
@@ -403,6 +423,9 @@ const summary = computed(() => [returns.value.length && `반납 ${returns.value.
       <div v-else class="card idle">도서를 스캔하면 반납/대출이 자동으로 구분되어 여기에 쌓입니다.</div>
     </div>
     <LoanActionDialog :loan="extendTarget" mode="extend" @close="closeExtend" @done="onExtended" />
+    <ConfirmDialog :open="overdueAsk" title="연체 도서가 있는 회원" confirm-label="그래도 대출" :danger="false" @confirm="confirmOverdue" @cancel="cancelOverdue">
+      <p>{{ member?.name }}님에게 반납하지 않은 연체 도서가 {{ keptOverdue.length }}권 있습니다. 그래도 대출하시겠습니까?</p>
+    </ConfirmDialog>
   </div>
 </template>
 

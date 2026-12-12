@@ -291,14 +291,14 @@ function withJoin(l) {
 }
 
 export const loans = {
-  // dateBy: 'loaned_at'(대출일) | 'returned_at'(반납일). from/to(YYYY-MM-DD)는 그 날짜 기준, to 포함
-  async list({ page = 1, perPage = 20, keyword = '', state = '', dateBy = 'loaned_at', from = '', to = '' } = {}) {
+  // from/to(YYYY-MM-DD, to 포함) = 대출일 기간
+  async list({ page = 1, perPage = 20, keyword = '', state = '', from = '', to = '' } = {}) {
     const kw = keyword.trim().toLowerCase()
     let rows = db.loans
     if (from || to) {
       const f = from ? new Date(`${from}T00:00:00`).getTime() : -Infinity
       const t = to ? new Date(`${to}T00:00:00`).getTime() + DAY : Infinity
-      rows = rows.filter((l) => { const x = l[dateBy] && new Date(l[dateBy]).getTime(); return x && x >= f && x < t })
+      rows = rows.filter((l) => { const x = new Date(l.loaned_at).getTime(); return x && x >= f && x < t })
     }
     if (state === 'active') rows = rows.filter((l) => !l.returned_at)
     else if (state === 'overdue') rows = rows.filter(isOverdue)
@@ -356,6 +356,7 @@ export const loans = {
       const bad = targets.find((b) => !b || b.status !== 'available' || !b.spine_label_printed)
       if (bad) return fail(`"${bad?.title ?? '알 수 없음'}"은(는) 대출할 수 없는 상태입니다(등록중이면 청구기호 라벨을 먼저 출력하세요).`)
       if (!dueAt) return fail('반납 예정일을 지정해주세요.')
+      if (dueAt < fmtDate(new Date())) return fail('반납 예정일은 오늘 이후여야 합니다.')
     }
     const at = nowIso()
     let retAt = at
