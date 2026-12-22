@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onActivated, onDeactivated, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onActivated, onDeactivated, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { members, loans } from '@/api'
 import { MEMBER_STATUS, bookStatusText, isRegistering } from '@/lib/constants'
@@ -134,6 +134,8 @@ function takeHandoff() {
 }
 // 메뉴 옆 숫자: 이 화면에 모아 두고 아직 처리하지 않은 권수
 watch(() => queue.value.length, (n) => { circulation.pending[props.mode] = n }, { immediate: true })
+// 로그아웃 등으로 화면이 사라지면 숫자도 0(빈 화면인데 메뉴에 숫자가 남던 문제)
+onUnmounted(() => { circulation.pending[props.mode] = 0; circulation.handoff[props.mode] = []; clearReturners() })
 
 function removeItem(item) {
   queue.value.splice(queue.value.indexOf(item), 1)

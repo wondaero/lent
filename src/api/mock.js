@@ -32,6 +32,9 @@ function lastBarcodeNo() {
 
 const loanInfo = (loan) => ({ due_at: dueOf(loan), member_name: memberById(loan.member_id)?.name, member_id: loan.member_id })
 
+// 장서에서 빠지는 상태(분실·폐기): 장서 수·분류별 장서·라벨 미출력에 넣지 않는다
+const GONE = new Set(['lost', 'discarded'])
+
 function activeLoanOf(bookId) {
   return db.loans.find((l) => l.book_id === bookId && !l.returned_at)
 }
@@ -53,7 +56,7 @@ export const books = {
     if (status === 'registering') rows = rows.filter((b) => b.status === 'available' && !b.spine_label_printed)
     else if (status === 'available') rows = rows.filter((b) => b.status === 'available' && b.spine_label_printed)
     else if (status) rows = rows.filter((b) => b.status === status)
-    if (label === 'unprinted') rows = rows.filter((b) => !b.spine_label_printed)
+    if (label === 'unprinted') rows = rows.filter((b) => !b.spine_label_printed && !GONE.has(b.status))
     if (category !== '') rows = rows.filter((b) => b.class_no[0] === String(category))
     if (from || to) {
       const f = from ? new Date(`${from}T00:00:00`).getTime() : -Infinity
@@ -425,9 +428,12 @@ export const stats = {
     const today = startOfToday()
     const category = Array(10).fill(0)
     let loaned = 0, unprinted = 0
+    let total = 0
     for (const b of db.books) {
-      category[+b.class_no[0]]++
       if (b.status === 'loaned') loaned++
+      if (GONE.has(b.status)) continue   // 장서·분류·라벨 미출력은 분실·폐기 제외(DB dashboard_stats와 같게)
+      total++
+      category[+b.class_no[0]]++
       if (!b.spine_label_printed) unprinted++
     }
     let overdue = 0, todayLoans = 0, todayReturns = 0
@@ -437,7 +443,7 @@ export const stats = {
       if (l.returned_at && new Date(l.returned_at).getTime() >= today) todayReturns++
     }
     return wait({
-      totalBooks: db.books.length,
+      totalBooks: total,
       loanedBooks: loaned,
       overdueLoans: overdue,
       unprintedLabels: unprinted,

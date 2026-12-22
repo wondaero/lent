@@ -192,6 +192,8 @@ async function save(confirmed = false) {
     const data = { ...form, reg_no: normalizeRegNo(form.reg_no), title: form.title.trim() }
     if (isEdit.value) {
       await books.update(props.id, data)
+      // 폐기된 책을 다른 상태로 되돌려 저장하면 [폐기] 버튼이 다시 보이게(대출중은 대출/반납만 바꾸므로 그대로)
+      if (meta.value && meta.value.status !== 'loaned') meta.value = { ...meta.value, status: data.status }
       guard.snapshot()
       toast('저장했습니다.')
     } else {
