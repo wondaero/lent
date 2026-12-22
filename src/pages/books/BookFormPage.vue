@@ -206,10 +206,15 @@ async function saveAndNew() {
   try {
     await books.create({ ...form, reg_no: normalizeRegNo(form.reg_no) })
     toast(`"${form.title}" 등록 완료`)
-    // 같은 책 복본/다음 권 연속 등록을 위해 서지는 유지. 등록번호는 다음 책의 바코드를 스캔
-    const keep = { series_title: form.series_title, author: form.author, publisher: form.publisher, pub_year: form.pub_year, class_no: form.class_no, author_mark: form.author_mark }
-    Object.assign(form, empty(), keep)
-    guard.snapshot()   // 남겨 둔 서지만 있는 상태는 "작성 중"으로 보지 않음
+    // 다음 책은 빈 칸에서 시작(사용자 결정 2026-12-22): 서지를 남겨 두면 다른 책을 등록할 때마다 지워야 했다.
+    // 같은 책 복본·다음 권도 ISBN [서지 조회]로 다시 채운다
+    Object.assign(form, empty())
+    errors.value = {}
+    candidates.value = []
+    searchedIsbn.value = ''
+    koreanFor.value = ''
+    korean.value = ''
+    guard.snapshot()
     await newEntry()
   } catch (e) {
     toast.error(e)
