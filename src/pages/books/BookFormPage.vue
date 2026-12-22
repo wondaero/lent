@@ -53,10 +53,18 @@ function onRegEnter() {
   if (parseRegNo(form.reg_no) == null) return toast('등록번호 형식이 올바르지 않습니다. (예: EM00005724)', 'error')
   document.getElementById('isbn')?.focus()
 }
-function confirmUnissued() {
-  const n = parseRegNo(form.reg_no)
-  if (isEdit.value || !barcode.value || n <= barcode.value.lastIssued) return true
-  return confirm(`${form.reg_no}은(는) 아직 바코드 라벨로 출력하지 않은 번호입니다.\n책에 붙은 바코드 번호가 맞나요?`)
+// 아직 바코드 라벨로 출력하지 않은 번호로 등록할 때 확인. 브라우저 confirm()은 Enter가 [확인]이라
+// 스캐너의 Enter로 그냥 통과될 수 있다 → 커서가 [취소]에 있는 확인 창(2026-12-22)
+const unissued = () => !isEdit.value && !!barcode.value && parseRegNo(form.reg_no) > barcode.value.lastIssued
+const unissuedAsk = ref(null)   // 확인 후 이어서 할 저장: 'save' | 'new'
+function confirmUnissuedOk() {
+  const next = unissuedAsk.value
+  unissuedAsk.value = null
+  next === 'new' ? saveAndNew(true) : save(true)
+}
+function cancelUnissued() {
+  unissuedAsk.value = null
+  nextTick(() => regInput.value?.focus())
 }
 async function newEntry() {
   barcode.value = await books.barcodeState()
@@ -176,9 +184,9 @@ function validate() {
   return !Object.keys(e).length
 }
 
-async function save() {
+async function save(confirmed = false) {
   if (!validate()) return toast('필수 항목을 확인해주세요.', 'error')
-  if (!confirmUnissued()) return
+  if (!confirmed && unissued()) { unissuedAsk.value = 'save'; return }
   busy.value = true
   try {
     const data = { ...form, reg_no: normalizeRegNo(form.reg_no), title: form.title.trim() }
@@ -199,9 +207,9 @@ async function save() {
   }
 }
 
-async function saveAndNew() {
+async function saveAndNew(confirmed = false) {
   if (!validate()) return toast('필수 항목을 확인해주세요.', 'error')
-  if (!confirmUnissued()) return
+  if (!confirmed && unissued()) { unissuedAsk.value = 'new'; return }
   busy.value = true
   try {
     await books.create({ ...form, reg_no: normalizeRegNo(form.reg_no) })
@@ -266,7 +274,7 @@ const preview = computed(() => callNumberLines(form))
 
 <template>
   <div class="stack">
-  <form class="layout" @submit.prevent="save">
+  <form class="layout" @submit.prevent="save()">
     <div class="stack">
       <section class="card">
         <div class="card-head"><h3>서지 정보</h3></div>
@@ -391,7 +399,7 @@ const preview = computed(() => callNumberLines(form))
           <router-link :to="{ path: '/print', query: { tab: 'spine' } }">라벨 출력하러 가기</router-link>
         </p>
         <button class="btn primary lg" type="submit" :disabled="busy">{{ isEdit ? '저장' : '등록' }}</button>
-        <button v-if="!isEdit" class="btn lg secondary" type="button" :disabled="busy" @click="saveAndNew">등록 후 계속</button>
+        <button v-if="!isEdit" class="btn lg secondary" type="button" :disabled="busy" @click="saveAndNew()">등록 후 계속</button>
         <button v-if="isEdit && meta?.status !== 'discarded'" class="btn danger lg" type="button" @click="discardOpen = true">폐기</button>
         <router-link to="/books" class="btn ghost lg">목록</router-link>
       </div>
@@ -468,6 +476,13 @@ const preview = computed(() => callNumberLines(form))
     </dl>
     <p class="cd-note">라벨 출력 화면의 미출력 목록에 다시 넣습니다. 라벨을 출력하고 [잘 나왔어요]를 누르기 전까지 <b>등록중(대출 불가)</b>으로 표시됩니다.<template v-if="meta?.loan"> 지금은 대출 중이라 반납되면 등록중이 됩니다.</template></p>
     <p v-if="guard.dirty.value" class="cd-note">고친 내용이 아직 저장되지 않았습니다. 청구기호를 고쳤다면 먼저 [저장]해야 새 청구기호로 인쇄됩니다.</p>
+  </ConfirmDialog>
+  <ConfirmDialog :open="!!unissuedAsk" title="출력하지 않은 등록번호" confirm-label="맞아요, 등록" :danger="false" @confirm="confirmUnissuedOk" @cancel="cancelUnissued">
+    <dl class="cd-meta">
+      <dt>등록번호</dt><dd class="num">{{ normalizeRegNo(form.reg_no) }}</dd>
+      <dt>서명</dt><dd>{{ form.title }}</dd>
+    </dl>
+    <p class="cd-note">아직 바코드 라벨로 출력하지 않은 번호입니다(마지막 출력 <span class="num">{{ barcode ? fmtRegNo(barcode.lastIssued) : '' }}</span>). 책에 붙은 바코드 번호가 맞는지 확인해주세요.</p>
   </ConfirmDialog>
   <ConfirmDialog :open="discardOpen" :title="meta?.loan ? '대출 중인 도서 폐기' : '도서 폐기'" confirm-label="폐기" :busy="discarding" @confirm="discard" @cancel="discardOpen = false">
     <dl class="cd-meta">
