@@ -11,7 +11,10 @@ const routes = [
     component: AdminLayout,
     children: [
       { path: '', name: 'dashboard', component: () => import('@/pages/DashboardPage.vue'), meta: { title: '대시보드' } },
-      { path: 'circulation', name: 'circulation', component: () => import('@/pages/CirculationPage.vue'), meta: { title: '대출 / 반납' } },
+      // 대출·반납은 메뉴를 나눴지만 화면 코드는 하나(mode만 다름). 옛 주소 /circulation은 대출로
+      { path: 'loan', name: 'loan', component: () => import('@/pages/CirculationPage.vue'), props: { mode: 'loan' }, meta: { title: '대출' } },
+      { path: 'return', name: 'return', component: () => import('@/pages/CirculationPage.vue'), props: { mode: 'return' }, meta: { title: '반납' } },
+      { path: 'circulation', redirect: (to) => ({ path: '/loan', query: to.query }) },
       { path: 'books', name: 'books', component: () => import('@/pages/books/BookListPage.vue'), meta: { title: '도서 목록' } },
       { path: 'books/new', name: 'bookNew', component: () => import('@/pages/books/BookFormPage.vue'), meta: { title: '도서 등록' } },
       { path: 'books/:id', name: 'bookEdit', component: () => import('@/pages/books/BookFormPage.vue'), props: true, meta: { title: '도서 정보' } },

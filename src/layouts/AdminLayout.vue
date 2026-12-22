@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { session, logout } from '@/stores/auth'
 import { LIBRARY_NAME } from '@/lib/constants'
 import { ICONS } from '@/lib/icons'
+import { circulation } from '@/stores/circulation'
 
 const route = useRoute()
 const router = useRouter()
@@ -11,9 +12,10 @@ const navOpen = ref(false)
 watch(() => route.fullPath, () => (navOpen.value = false))
 
 const nav = [
-  // 업무 흐름 순서(사용자 결정): 카운터 업무(대출/반납 → 대출 기록) → 책 정리(도서 → 라벨 출력) → 회원 → 게시판 → 설정
+  // 업무 흐름 순서(사용자 결정): 카운터 업무(대출 → 반납 → 대출 기록) → 책 정리(도서 → 라벨 출력) → 회원 → 게시판 → 설정
   { to: '/', label: '대시보드', icon: ICONS.dashboard },
-  { to: '/circulation', label: '대출 / 반납', icon: ICONS.circulation },
+  { to: '/loan', label: '대출', icon: ICONS.loan, pending: 'loan' },
+  { to: '/return', label: '반납', icon: ICONS.return, pending: 'return' },
   { to: '/loans', label: '대출 기록', icon: ICONS.history },
   { to: '/books', label: '도서', icon: ICONS.book },
   { to: '/print', label: '라벨 출력', icon: ICONS.print },
@@ -43,6 +45,8 @@ async function onLogout() {
         <router-link v-for="n in nav" :key="n.to" :to="n.to" :class="{ active: isActive(n.to) }">
           <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path :d="n.icon" fill="currentColor" /></svg>
           {{ n.label }}
+          <!-- 대출·반납 화면에 모아 두고 아직 처리하지 않은 권수(다른 화면으로 넘어가도 잊지 않게) -->
+          <span v-if="n.pending && circulation.pending[n.pending]" class="pending num" :aria-label="`처리 전 ${circulation.pending[n.pending]}권`">{{ circulation.pending[n.pending] }}</span>
         </router-link>
       </nav>
       <div class="side-foot">
@@ -61,7 +65,7 @@ async function onLogout() {
       <main class="content">
         <!-- 목록 페이지는 캐시해서 상세 → 목록 복귀 시 검색조건/페이지 유지 -->
         <router-view v-slot="{ Component }">
-          <!-- 대출/반납도 캐시: 스캔해 둔 처리 목록을 둔 채 회원 화면을 보고 돌아와도 남게 -->
+          <!-- 대출·반납 화면도 캐시(경로가 달라 따로): 스캔해 둔 처리 목록을 둔 채 회원 화면을 보고 돌아와도 남게 -->
           <keep-alive :include="['CirculationPage', 'BookListPage', 'MemberListPage', 'LoanListPage', 'PostListPage']">
             <component :is="Component" :key="route.path" />
           </keep-alive>
@@ -79,6 +83,8 @@ nav { display: grid; gap: 2px; }
 nav a { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px; color: var(--text-2); text-decoration: none; font-size: 14.5px; }
 nav a:hover { background: var(--hover); color: var(--text); }
 nav a.active { background: var(--brand-soft); color: var(--brand-ink); font-weight: 600; }
+/* 처리 전 권수: 오른쪽 끝 작은 숫자(파랑 = 처리 대기, 빨강은 연체·오류 색이라 쓰지 않음) */
+nav a .pending { margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--blue); color: #fff; font-size: 11.5px; font-weight: 700; line-height: 20px; text-align: center; }
 .side-foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 8px 0; border-top: 1px solid var(--line); }
 .user { font-size: 14px; font-weight: 600; display: grid; min-width: 0; }
 .user small { font-weight: 400; color: var(--text-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }

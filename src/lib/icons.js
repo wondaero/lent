@@ -1,7 +1,9 @@
 // 아이콘 path (24x24 viewBox). 메뉴·대시보드 등에서 공용
 export const ICONS = {
   dashboard: 'M3 13h8V3H3zm0 8h8v-6H3zm10 0h8V11h-8zm0-18v6h8V3z',
-  circulation: 'M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z',
+  // 대출 = 밖으로 나가는 화살표, 반납 = 들어오는 화살표
+  loan: 'M5 20h14v-2H5v2zM12 3 5 10h4v6h6v-6h4z',
+  return: 'M5 20h14v-2H5v2zm14-11h-4V3H9v6H5l7 7z',
   book: 'M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 2v16h12V4h-2v7l-3-2-3 2V4z',
   member: 'M16 11a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm-8 0a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm0 2c-2.3 0-7 1.2-7 3.5V19h7v-2.5c0-.9.4-1.8 1-2.5a10 10 0 0 0-1-.1zm8 0c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4z',
   history: 'M13 3a9 9 0 0 0-9 9H1l4 4 4-4H6a7 7 0 1 1 2 4.9l-1.4 1.4A9 9 0 1 0 13 3zm-1 5v5l4.3 2.5.7-1.2-3.5-2.1V8z',

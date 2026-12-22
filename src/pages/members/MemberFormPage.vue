@@ -202,7 +202,7 @@ function loanState(l) {
         </section>
         <div class="actions">
           <button class="btn primary lg" type="submit" :disabled="busy">{{ isEdit ? '저장' : '등록' }}</button>
-          <router-link v-if="isEdit" :to="{ path: '/circulation', query: { member: id } }" class="btn lg secondary">대출하기</router-link>
+          <router-link v-if="isEdit" :to="{ path: '/loan', query: { member: id } }" class="btn lg secondary">대출하기</router-link>
           <button v-if="isEdit" class="btn danger lg" type="button" @click="askRemove">삭제</button>
           <router-link to="/members" class="btn ghost lg">목록</router-link>
         </div>

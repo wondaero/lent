@@ -101,7 +101,7 @@ const tiles = computed(() => {
     { label: '대출 중', value: s.loanedBooks, unit: '권', to: '/loans', sub: `대출률 ${((s.loanedBooks / s.totalBooks) * 100).toFixed(1)}%` },
     { label: '연체', value: s.overdueLoans, unit: '건', to: '/loans', tone: s.overdueLoans ? 'red' : '' },
     { label: '회원', value: s.totalMembers, unit: '명', to: '/members' },
-    { label: '오늘 대출 / 반납', value: `${s.todayLoans} / ${s.todayReturns}`, unit: '건', to: '/circulation' },
+    { label: '오늘 대출 / 반납', value: `${s.todayLoans} / ${s.todayReturns}`, unit: '건', to: '/loan' },
     { label: '라벨 미출력', value: s.unprintedLabels, unit: '권', to: '/print', tone: s.unprintedLabels ? 'amber' : '' },
   ]
 })

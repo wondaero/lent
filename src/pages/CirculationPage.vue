@@ -7,17 +7,22 @@ import { normalizeRegNo } from '@/lib/regNo'
 import { addDays, dueOf, fmtDate, overdueDays } from '@/lib/format'
 import { useToday } from '@/lib/useToday'
 import { toast } from '@/stores/toast'
+import { circulation, clearReturners, dropStaleReturners, setReturners } from '@/stores/circulation'
 import KdcTag from '@/components/KdcTag.vue'
 import LoanActionDialog from '@/components/LoanActionDialog.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 
-// 대출/반납 통합 (위 → 아래 한 흐름)
-//   스캔 → 처리 목록(대출 중이면 '반납', 아니면 '대출'로 자동 분류)
-//   → 반납이 있으면 '반납 처리일', 대출이 있으면 '대출할 회원' 칸이 나타남 → 처리하기
-// 반납은 회원 없이 처리(주말 반납함 등), 대출은 한 명씩 처리 후 회원을 자동으로 비움.
+// 대출 화면(/loan)과 반납 화면(/return)을 메뉴로 나눴다(사용자 결정 2026-12-22: 한 화면 자동 분류는 처음 쓰는 사람이 헷갈림).
+// 같은 컴포넌트를 mode만 바꿔 쓴다(안전장치를 한 곳에서 관리). 둘 다 책을 먼저 스캔하고 여러 권을 모아 한 번에 처리.
+//   대출: 스캔 → 처리 목록 → 대출할 회원 → 처리하기. 대출 중인 책을 찍으면 "반납으로 이동할까요?" 확인 창
+//   반납: 스캔 → 처리 목록 → 반납 처리일(소급) → 처리하기(회원 필요 없음). 대출 중이 아닌 책을 찍으면 "대출로 이동할까요?"
+// 대출은 한 명씩 처리 후 회원을 자동으로 비움.
 
-// 캐시(keep-alive): 스캔해 둔 목록을 둔 채 회원 화면 등을 보고 돌아와도 목록·소급일·메모가 남게
+// 캐시(keep-alive): 스캔해 둔 목록을 둔 채 회원 화면 등을 보고 돌아와도 목록·소급일·메모가 남게.
+// 경로가 달라(key = route.path) 대출·반납 화면이 따로 캐시된다
 defineOptions({ name: 'CirculationPage' })
+const props = defineProps({ mode: { type: String, required: true } })   // 'loan' | 'return'
+const isLoan = props.mode === 'loan'
 
 const route = useRoute()
 const router = useRouter()
@@ -48,17 +53,9 @@ const returns = computed(() => queue.value.filter((q) => q.type === 'return'))
 const lends = computed(() => queue.value.filter((q) => q.type === 'loan'))
 const returningIds = computed(() => new Set(returns.value.map((q) => q.loan.id)))
 
-// 반납에는 회원이 필요 없음. 반납 도서의 대출자는 '대출할 회원' 후보로만 제안(자동 선택 X)
+// 반납 화면에서 방금 반납한 책의 대출자는 대출 화면의 '대출할 회원' 후보로만 제안(자동 선택 X)
 // → 가족이 대신 반납하고 본인 카드로 빌리는 경우 엉뚱한 회원에게 대출되는 것 방지
-const borrowers = computed(() => {
-  const map = new Map()
-  for (const q of returns.value) {
-    const m = q.loan.member
-    if (m && !map.has(m.id)) map.set(m.id, { ...m, count: 0 })
-    if (m) map.get(m.id).count++
-  }
-  return [...map.values()]
-})
+const borrowers = computed(() => (isLoan ? circulation.returners : []))
 async function pickBorrower(id) {
   try { await selectMember(await members.get(id)) } catch (e) { toast.error(e) }
 }
@@ -85,8 +82,6 @@ const problem = computed(() => {
 // 회원의 대출 목록을 받는 중에는 처리 금지(한도·연체 확인이 빈 목록 기준으로 통과되는 것 방지)
 const memberLoading = ref(false)
 const canProcess = computed(() => queue.value.length > 0 && !problem.value && !busy.value && !memberLoading.value)
-// 대출 쪽 문제로 막혀도 반납은 먼저 처리할 수 있게
-const canReturnOnly = computed(() => !!problem.value && returns.value.length > 0 && !busy.value)
 
 const focusScan = () => nextTick(() => scanInput.value?.focus())
 
@@ -100,15 +95,17 @@ async function scan() {
     const { book, loan } = await loans.lookup(c)
     // 조회를 기다리는 사이 같은 책이 한 번 더 스캔됐을 수 있음(스캐너 이중 입력)
     if (queue.value.some((q) => q.book.id === book.id)) return toast('이미 목록에 있는 도서입니다.', 'error')
-    if (loan) {
-      queue.value.push({ type: 'return', book, loan })
-    } else if (isRegistering(book)) {
+    if (isLoan) {
+      if (loan) moveAsk.value = { to: 'return', item: { type: 'return', book, loan } }
       // 등록은 했지만 청구기호 라벨을 아직 출력하지 않은 책: 대출 불가(DB loans_process도 거부)
-      toast(`"${book.title}" — 등록중(청구기호 라벨 미출력)이라 대출할 수 없습니다. 라벨 출력 후 대출해주세요.`, 'error')
-    } else if (book.status === 'available') {
-      queue.value.push({ type: 'loan', book })
+      else if (isRegistering(book)) toast(`"${book.title}" — 등록중(청구기호 라벨 미출력)이라 대출할 수 없습니다. 라벨 출력 후 대출해주세요.`, 'error')
+      else if (book.status === 'available') queue.value.push({ type: 'loan', book })
+      else toast(`"${book.title}" — ${bookStatusText(book)} 상태라 대출할 수 없습니다.`, 'error')
     } else {
-      toast(`"${book.title}" — ${bookStatusText(book)} 상태라 대출할 수 없습니다.`, 'error')
+      if (loan) queue.value.push({ type: 'return', book, loan })
+      // 대출할 수 있는 책을 반납 화면에서 찍음 → 대출 화면으로 넘길지 묻는다
+      else if (book.status === 'available' && !isRegistering(book)) moveAsk.value = { to: 'loan', item: { type: 'loan', book } }
+      else toast(`"${book.title}" — 대출 중인 도서가 아닙니다(${bookStatusText(book)}).`, 'error')
     }
   } catch (e) {
     toast.error(e)
@@ -116,6 +113,27 @@ async function scan() {
     focusScan()
   }
 }
+
+// 다른 화면에서 처리할 책을 찍었을 때: 확인 창(커서 [취소] → 스캐너의 Enter로 넘어가지 않음).
+// [이동]이면 그 책을 넘겨주고 그 화면으로. 이 화면에 모아 둔 책은 그대로 남는다(메뉴 옆 숫자)
+const moveAsk = ref(null)   // { to: 'loan' | 'return', item }
+function confirmMove() {
+  const { to, item } = moveAsk.value
+  moveAsk.value = null
+  circulation.handoff[to].push(item)
+  router.push(to === 'loan' ? '/loan' : '/return')
+}
+function cancelMove() {
+  moveAsk.value = null
+  focusScan()
+}
+// 다른 화면에서 넘겨받은 책을 처리 목록에 넣는다(이미 있으면 한 번만)
+function takeHandoff() {
+  const items = circulation.handoff[props.mode].splice(0)
+  for (const it of items) if (!queue.value.some((q) => q.book.id === it.book.id)) queue.value.push(it)
+}
+// 메뉴 옆 숫자: 이 화면에 모아 두고 아직 처리하지 않은 권수
+watch(() => queue.value.length, (n) => { circulation.pending[props.mode] = n }, { immediate: true })
 
 function removeItem(item) {
   queue.value.splice(queue.value.indexOf(item), 1)
@@ -232,6 +250,18 @@ async function processQueue(mode = 'all', overdueOk = false) {
     const parts = [r.returned && `반납 ${r.returned}권`, r.loaned && `${who.name}님 대출 ${r.loaned}권 (~${dueDate.value})`].filter(Boolean)
     toast(`${parts.join(' · ')} 완료`)
     queue.value = queue.value.filter((q) => !sent.has(q))
+    if (r.returned) {
+      // 방금 반납한 분들 → 대출 화면의 "반납한 분이 빌리시나요?" 배지
+      const map = new Map()
+      for (const q of sent) {
+        const m = q.type === 'return' && q.loan.member
+        if (!m || m.deleted) continue
+        if (!map.has(m.id)) map.set(m.id, { ...m, count: 0 })
+        map.get(m.id).count++
+      }
+      setReturners([...map.values()])
+    }
+    if (doLend) clearReturners()
     returnDate.value = today.value   // 소급은 한 번만 적용. 다음 처리부터는 다시 오늘
     memo.value = ''
     if (doLend) resetMember()  // 대출은 한 명씩 → 다음 사람 대출이 이전 회원에게 붙는 사고 방지
@@ -246,15 +276,17 @@ async function processQueue(mode = 'all', overdueOk = false) {
 
 // Ctrl+Enter: 어디서든 처리하기
 function onKey(e) {
-  if (extendTarget.value || overdueAsk.value) return
+  if (extendTarget.value || overdueAsk.value || moveAsk.value) return
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); processQueue('all') }
 }
 // keep-alive라서 다른 화면에 있는 동안에는 단축키를 떼어 둔다(onActivated는 처음 열 때도 실행됨)
 onActivated(async () => {
   window.addEventListener('keydown', onKey)
+  takeHandoff()
+  if (isLoan) dropStaleReturners()
   // 회원 화면의 [대출하기]로 들어온 경우(?member=) 그 회원을 선택
   // 주소에서 ?member=는 바로 지운다: 남아 있으면 대출 처리로 회원을 비운 뒤 [뒤로]로 다시 왔을 때 그 회원이 또 선택됨
-  const id = route.query.member
+  const id = isLoan && route.query.member
   if (id) {
     router.replace({ query: { ...route.query, member: undefined } })
     if (String(member.value?.id) !== String(id)) {
@@ -274,9 +306,10 @@ const summary = computed(() => [returns.value.length && `반납 ${returns.value.
       <section class="card scan-bar">
         <form @submit.prevent="scan">
           <label class="sr-only" for="scan">등록번호</label>
-          <input id="scan" ref="scanInput" v-model="code" class="input xl num" placeholder="도서 바코드(등록번호)를 스캔하세요" autocomplete="off" />
+          <input id="scan" ref="scanInput" v-model="code" class="input xl num" :placeholder="isLoan ? '대출할 도서의 바코드(등록번호)를 스캔하세요' : '반납할 도서의 바코드(등록번호)를 스캔하세요'" autocomplete="off" />
         </form>
-        <p class="muted hint">대출 중인 도서는 <b class="t-return">반납</b>, 대출 가능한 도서는 <b class="t-loan">대출</b>로 자동 분류됩니다 · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> 처리하기</p>
+        <p v-if="isLoan" class="muted hint">여러 권을 스캔해 모은 뒤 회원을 고르고 처리합니다 · 대출 중인 책은 반납 화면으로 · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> 처리하기</p>
+        <p v-else class="muted hint">여러 권을 스캔해 모은 뒤 한 번에 반납합니다(회원 선택 없음) · 대출 중이 아닌 책은 대출 화면으로 · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> 처리하기</p>
       </section>
 
       <section v-if="queue.length" class="card work">
@@ -337,7 +370,7 @@ const summary = computed(() => [returns.value.length && `반납 ${returns.value.
                 <input ref="memberInput" v-model="memberKw" class="input" placeholder="이름 · 전화번호 · 회원번호 입력 후 Enter" />
               </form>
               <div v-if="borrowers.length" class="suggest">
-                <span class="muted small">반납한 분이 빌리시나요?</span>
+                <span class="muted small">방금 반납한 분이 빌리시나요?</span>
                 <!-- 이름만 배지로. 2권 이상 반납했을 때만 알림 숫자 표시(파랑 = 반납 색). 동명이인은 마우스 오버로 전화번호 확인 -->
                 <button
                   v-for="b in borrowers.slice(0, 4)" :key="b.id" class="who"
@@ -414,15 +447,29 @@ const summary = computed(() => [returns.value.length && `반납 ${returns.value.
           <p v-if="problem" class="alert red">{{ problem }}</p>
 
           <div class="actions">
-            <button v-if="canReturnOnly" class="btn lg secondary" @click="processQueue('returns')">반납만 처리 ({{ returns.length }}권)</button>
             <button class="btn primary lg grow" :disabled="!canProcess" @click="processQueue('all')">처리하기 ({{ summary }})</button>
           </div>
         </div>
       </section>
 
-      <div v-else class="card idle">도서를 스캔하면 반납/대출이 자동으로 구분되어 여기에 쌓입니다.</div>
+      <div v-else class="card idle">{{ isLoan ? '대출할 도서를 스캔하면 여기에 쌓입니다.' : '반납할 도서를 스캔하면 여기에 쌓입니다. 주말 반납함 책은 반납 처리일을 지난 토요일로 바꿔 처리하세요.' }}</div>
     </div>
     <LoanActionDialog :loan="extendTarget" mode="extend" @close="closeExtend" @done="onExtended" />
+    <ConfirmDialog :open="!!moveAsk" :title="moveAsk?.to === 'return' ? '반납할 도서입니다' : '대출할 도서입니다'" :confirm-label="moveAsk?.to === 'return' ? '반납으로 이동' : '대출로 이동'" :danger="false" @confirm="confirmMove" @cancel="cancelMove">
+      <dl v-if="moveAsk" class="cd-meta">
+        <dt>등록번호</dt><dd class="num">{{ moveAsk.item.book.reg_no }}</dd>
+        <dt>서명</dt><dd>{{ moveAsk.item.book.title }}</dd>
+        <template v-if="moveAsk.item.loan">
+          <dt>대출자</dt><dd>{{ moveAsk.item.loan.member?.name }}</dd>
+          <dt>반납 예정</dt><dd class="num">{{ fmtDate(dueOf(moveAsk.item.loan)) }}</dd>
+        </template>
+      </dl>
+      <p class="cd-note">
+        <template v-if="moveAsk?.to === 'return'">지금 대출 중인 책이라 여기서는 대출할 수 없습니다. 반납 화면으로 옮겨 반납 처리할까요?</template>
+        <template v-else>대출 중인 책이 아니라 반납할 수 없습니다. 대출 화면으로 옮겨 대출할까요?</template>
+        <template v-if="queue.length"> 이 화면에 모아 둔 {{ queue.length }}권은 그대로 남습니다.</template>
+      </p>
+    </ConfirmDialog>
     <ConfirmDialog :open="overdueAsk" title="연체 도서가 있는 회원" confirm-label="그래도 대출" :danger="false" @confirm="confirmOverdue" @cancel="cancelOverdue">
       <p>{{ member?.name }}님에게 반납하지 않은 연체 도서가 {{ keptOverdue.length }}권 있습니다. 그래도 대출하시겠습니까?</p>
     </ConfirmDialog>

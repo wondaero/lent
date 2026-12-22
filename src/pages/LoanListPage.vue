@@ -81,7 +81,8 @@ onActivated(load)
         <button v-for="t in tabs" :key="t.v" :class="{ on: filters.state === t.v }" @click="filters.state = t.v">{{ t.label }}</button>
       </div>
       <div class="grow" />
-      <router-link to="/circulation" class="btn primary">대출 / 반납</router-link>
+      <router-link to="/loan" class="btn primary">대출</router-link>
+      <router-link to="/return" class="btn secondary">반납</router-link>
     </div>
     <div class="toolbar">
       <span class="period-label">대출일</span>
