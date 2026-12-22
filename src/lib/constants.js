@@ -54,3 +54,7 @@ export const POST_STATUS = {
 // 게시판 사진: 업로드 전에 브라우저에서 줄인다(src/lib/imageResize.js)
 //   maxSide = 긴 변 최대 px(휴대폰 화면 폭 가득 보여도 흐리지 않은 크기), thumbSide = 목록용 작은 사진
 export const POST_PHOTO = { maxSide: 1280, thumbSide: 400, quality: 0.8, maxCount: 30 }
+
+// 도서 등록 화면: 청구기호 라벨 미출력이 이만큼 모이면 "라벨 출력하러 가기" 알림(라벨지 한 장 = 30칸, 사용자 결정 2026-12-12).
+// 알림만 하고 등록은 막지 않는다(라벨 없는 책의 대출은 '등록중'이 이미 막음)
+export const LABEL_SHEET_ALERT = 30

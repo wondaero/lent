@@ -6,6 +6,8 @@ import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 const props = defineProps({
   open: { type: Boolean, default: false },
   cancelLabel: { type: String, default: '인쇄 안 함' },
+  okLabel: { type: String, default: '잘 나왔어요' },
+  okDisabled: { type: Boolean, default: false },   // 여러 장 중 잘 나온 장을 하나도 고르지 않았을 때
 })
 const emit = defineEmits(['ok', 'retry', 'cancel'])
 
@@ -35,7 +37,7 @@ onBeforeUnmount(() => setInert(false))
           <button type="button" class="btn" @click="emit('cancel')">{{ cancelLabel }}</button>
           <div class="grow" />
           <button type="button" class="btn secondary" @click="emit('retry')">다시 인쇄</button>
-          <button ref="okBtn" type="button" class="btn primary" @click="emit('ok')">잘 나왔어요</button>
+          <button ref="okBtn" type="button" class="btn primary" :disabled="okDisabled" @click="emit('ok')">{{ okLabel }}</button>
         </div>
       </div>
     </div>

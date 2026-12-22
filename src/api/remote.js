@@ -149,12 +149,10 @@ export const books = {
     if (error) throw toError(error)
     return row
   },
-  async remove(id) {
-    const b = await books.get(id)
-    if (b.status === 'loaned') throw new Error('대출 중인 도서는 삭제할 수 없습니다.')
-    // 대출 기록은 남는다(book_id만 비고 등록번호·서명은 기록에 저장돼 있음)
-    await run((await sb()).from('books').delete().eq('id', id))
-    return true
+  // 폐기(삭제 대신, 사용자 결정 2026-12-22). 대출 중이면 그 대출을 오늘 반납으로 끝낸다 → 끝낸 대출 건수
+  async discard(id) {
+    const { data } = await run((await sb()).rpc('books_discard', { p_id: +id }))
+    return data
   },
   // ISBN 서지 조회(Edge Function isbn-lookup = KOLIS-NET 프록시) → 후보 배열 + total
   async lookupIsbn(isbn) {
@@ -251,12 +249,11 @@ export const members = {
 
 /* ───────────── 대출/반납 ───────────── */
 export const loans = {
-  // state: active(대출중) | overdue(연체) | returned(반납). dateBy: loaned_at | returned_at, from/to(YYYY-MM-DD) to 포함
-  async list({ page = 1, perPage = 20, keyword = '', state = '', dateBy = 'loaned_at', from = '', to = '' } = {}) {
+  // state: active(대출중) | overdue(연체) | returned(반납). from/to(YYYY-MM-DD, to 포함) = 대출일 기간
+  async list({ page = 1, perPage = 20, keyword = '', state = '', from = '', to = '' } = {}) {
     let query = (await sb()).from('loan_list').select('*', { count: 'exact' })
-    const col = dateBy === 'returned_at' ? 'returned_at' : 'loaned_at'
-    if (from) query = query.gte(col, dayStart(from))
-    if (to) query = query.lt(col, dayAfter(to))
+    if (from) query = query.gte('loaned_at', dayStart(from))
+    if (to) query = query.lt('loaned_at', dayAfter(to))
     if (state === 'active') query = query.is('returned_at', null)
     else if (state === 'overdue') query = query.eq('overdue', true)
     else if (state === 'returned') query = query.not('returned_at', 'is', null)
@@ -391,8 +388,10 @@ async function savePostImages(postId, images = []) {
     if (uploaded.length) await cleanup(removeFiles(store, uploaded))
     throw e
   }
+  // 순서가 실제로 바뀐 사진만 저장(전부 보내면 사진 30장 글은 저장할 때마다 요청 30번)
+  const sortOf = new Map(current.map((i) => [i.id, i.sort]))
   for (const [sort, img] of images.entries()) {
-    if (img.id) await run(client.from('post_images').update({ sort }).eq('id', img.id))
+    if (img.id && sortOf.get(img.id) !== sort) await run(client.from('post_images').update({ sort }).eq('id', img.id))
   }
   if (removed.length) {
     // 파일 먼저 지운다: 행만 지우고 파일이 남으면 공개 URL로 계속 보임(개인정보). 파일 삭제가 실패하면 행이 남아 다시 시도 가능

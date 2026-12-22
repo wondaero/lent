@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { books, loans } from '@/api'
-import { BOOK_STATUS, HOLD_REASONS, REGISTERING } from '@/lib/constants'
+import { BOOK_STATUS, HOLD_REASONS, LABEL_SHEET_ALERT, REGISTERING } from '@/lib/constants'
 import { callNumberLines, dueOf, fmtDate, fmtDateTime, overdueDays } from '@/lib/format'
 import { makeAuthorMark } from '@/lib/callNumber'
 import { useLeaveGuard } from '@/lib/useLeaveGuard'
@@ -53,14 +53,28 @@ function onRegEnter() {
   if (parseRegNo(form.reg_no) == null) return toast('등록번호 형식이 올바르지 않습니다. (예: EM00005724)', 'error')
   document.getElementById('isbn')?.focus()
 }
-function confirmUnissued() {
-  const n = parseRegNo(form.reg_no)
-  if (isEdit.value || !barcode.value || n <= barcode.value.lastIssued) return true
-  return confirm(`${form.reg_no}은(는) 아직 바코드 라벨로 출력하지 않은 번호입니다.\n책에 붙은 바코드 번호가 맞나요?`)
+// 아직 바코드 라벨로 출력하지 않은 번호로 등록할 때 확인. 브라우저 confirm()은 Enter가 [확인]이라
+// 스캐너의 Enter로 그냥 통과될 수 있다 → 커서가 [취소]에 있는 확인 창(2026-12-22)
+const unissued = () => !isEdit.value && !!barcode.value && parseRegNo(form.reg_no) > barcode.value.lastIssued
+const unissuedAsk = ref(null)   // 확인 후 이어서 할 저장: 'save' | 'new'
+function confirmUnissuedOk() {
+  const next = unissuedAsk.value
+  unissuedAsk.value = null
+  next === 'new' ? saveAndNew(true) : save(true)
+}
+function cancelUnissued() {
+  unissuedAsk.value = null
+  nextTick(() => regInput.value?.focus())
 }
 async function newEntry() {
   barcode.value = await books.barcodeState()
+  loadUnprinted()
   nextTick(() => regInput.value?.focus())
+}
+// 청구기호 라벨 미출력 권수: 한 장 분량이 모이면 라벨 출력을 권하는 알림(등록은 막지 않음). 실패해도 등록에는 지장 없으므로 조용히 넘김
+const unprinted = ref(0)
+async function loadUnprinted() {
+  try { unprinted.value = (await books.list({ label: 'unprinted', perPage: 1 })).total } catch {}
 }
 
 onMounted(async () => {
@@ -69,7 +83,7 @@ onMounted(async () => {
       const b = await books.get(props.id)
       Object.keys(form).forEach((k) => (form[k] = b[k] ?? ''))
       guard.snapshot()
-      meta.value = { created_at: b.created_at, spine_label_printed: b.spine_label_printed, loan: b.loan ?? null }
+      meta.value = { status: b.status, created_at: b.created_at, spine_label_printed: b.spine_label_printed, loan: b.loan ?? null }
       loadHistory()
     } else {
       await newEntry()
@@ -170,9 +184,9 @@ function validate() {
   return !Object.keys(e).length
 }
 
-async function save() {
+async function save(confirmed = false) {
   if (!validate()) return toast('필수 항목을 확인해주세요.', 'error')
-  if (!confirmUnissued()) return
+  if (!confirmed && unissued()) { unissuedAsk.value = 'save'; return }
   busy.value = true
   try {
     const data = { ...form, reg_no: normalizeRegNo(form.reg_no), title: form.title.trim() }
@@ -193,17 +207,22 @@ async function save() {
   }
 }
 
-async function saveAndNew() {
+async function saveAndNew(confirmed = false) {
   if (!validate()) return toast('필수 항목을 확인해주세요.', 'error')
-  if (!confirmUnissued()) return
+  if (!confirmed && unissued()) { unissuedAsk.value = 'new'; return }
   busy.value = true
   try {
     await books.create({ ...form, reg_no: normalizeRegNo(form.reg_no) })
     toast(`"${form.title}" 등록 완료`)
-    // 같은 책 복본/다음 권 연속 등록을 위해 서지는 유지. 등록번호는 다음 책의 바코드를 스캔
-    const keep = { series_title: form.series_title, author: form.author, publisher: form.publisher, pub_year: form.pub_year, class_no: form.class_no, author_mark: form.author_mark }
-    Object.assign(form, empty(), keep)
-    guard.snapshot()   // 남겨 둔 서지만 있는 상태는 "작성 중"으로 보지 않음
+    // 다음 책은 빈 칸에서 시작(사용자 결정 2026-12-22): 서지를 남겨 두면 다른 책을 등록할 때마다 지워야 했다.
+    // 같은 책 복본·다음 권도 ISBN [서지 조회]로 다시 채운다
+    Object.assign(form, empty())
+    errors.value = {}
+    candidates.value = []
+    searchedIsbn.value = ''
+    koreanFor.value = ''
+    korean.value = ''
+    guard.snapshot()
     await newEntry()
   } catch (e) {
     toast.error(e)
@@ -212,7 +231,6 @@ async function saveAndNew() {
   }
 }
 
-// 삭제: 대출 중인 책은 확인 창을 띄우지 않고 바로 알린다(최종 검사는 서버에서 한 번 더)
 // 청구기호 라벨 다시 뽑기(사용자 결정 2026-11-14): 훼손·청구기호 변경 등. 미출력 목록에 다시 넣으면 출력 확인 전까지 등록중
 const reprintOpen = ref(false)
 const reprinting = ref(false)
@@ -231,25 +249,23 @@ async function reprint() {
   }
 }
 
-const delOpen = ref(false)
-const deleting = ref(false)
-function askRemove() {
-  if (meta.value?.loan) return toast('대출 중인 도서는 삭제할 수 없습니다. 먼저 반납 처리해주세요.', 'error')
-  delOpen.value = true
-}
-async function remove() {
-  deleting.value = true
+// 폐기(삭제 대신, 사용자 결정 2026-12-22): 책은 지우지 않고 상태만 폐기. 대출 중이어도 할 수 있고,
+// 그때는 확인 창에 대출자·반납 예정일을 보여 주고 그 대출을 오늘 반납으로 끝낸다
+const discardOpen = ref(false)
+const discarding = ref(false)
+async function discard() {
+  discarding.value = true
   try {
-    await books.remove(props.id)
-    delOpen.value = false
+    const closed = await books.discard(props.id)
+    discardOpen.value = false
     guard.skip()
-    toast('삭제했습니다.')
+    toast(closed ? '폐기했습니다. 대출 중이던 기록은 오늘 반납으로 끝냈습니다.' : '폐기했습니다.')
     router.replace('/books')
   } catch (e) {
-    delOpen.value = false
+    discardOpen.value = false
     toast.error(e)
   } finally {
-    deleting.value = false
+    discarding.value = false
   }
 }
 
@@ -258,7 +274,7 @@ const preview = computed(() => callNumberLines(form))
 
 <template>
   <div class="stack">
-  <form class="layout" @submit.prevent="save">
+  <form class="layout" @submit.prevent="save()">
     <div class="stack">
       <section class="card">
         <div class="card-head"><h3>서지 정보</h3></div>
@@ -334,8 +350,9 @@ const preview = computed(() => callNumberLines(form))
           <label class="field">
             <span>상태</span>
             <select v-model="form.status" class="select" :disabled="form.status === 'loaned'">
-              <option v-for="(s, k) in BOOK_STATUS" :key="k" :value="k" :disabled="k === 'loaned'">{{ s.label }}</option>
+              <option v-for="(s, k) in BOOK_STATUS" :key="k" :value="k" :disabled="k === 'loaned' || (k === 'discarded' && meta?.status !== 'discarded')">{{ s.label }}</option>
             </select>
+            <small v-if="isEdit && meta?.status !== 'discarded'" class="muted">폐기는 아래 [폐기] 버튼으로 합니다.</small>
             <!-- 등록중: 대출가능으로 저장돼도 청구기호 라벨을 출력하기 전에는 빌려줄 수 없다(사용자 결정) -->
             <small v-if="form.status === 'available' && (!meta || !meta.spine_label_printed)" class="reg-tip">
               <span class="badge amber">{{ REGISTERING.label }}</span> 청구기호 라벨을 출력하면 대출가능이 됩니다.
@@ -377,9 +394,13 @@ const preview = computed(() => callNumberLines(form))
         </div>
       </section>
       <div class="actions">
+        <p v-if="!isEdit && unprinted >= LABEL_SHEET_ALERT" class="label-alert">
+          라벨 미출력 <b class="num">{{ unprinted }}</b>권 · 한 장 분량이 모였습니다.
+          <router-link :to="{ path: '/print', query: { tab: 'spine' } }">라벨 출력하러 가기</router-link>
+        </p>
         <button class="btn primary lg" type="submit" :disabled="busy">{{ isEdit ? '저장' : '등록' }}</button>
-        <button v-if="!isEdit" class="btn lg secondary" type="button" :disabled="busy" @click="saveAndNew">등록 후 계속</button>
-        <button v-if="isEdit" class="btn danger lg" type="button" @click="askRemove">삭제</button>
+        <button v-if="!isEdit" class="btn lg secondary" type="button" :disabled="busy" @click="saveAndNew()">등록 후 계속</button>
+        <button v-if="isEdit && meta?.status !== 'discarded'" class="btn danger lg" type="button" @click="discardOpen = true">폐기</button>
         <router-link to="/books" class="btn ghost lg">목록</router-link>
       </div>
     </aside>
@@ -433,7 +454,7 @@ const preview = computed(() => callNumberLines(form))
             <td class="title-cell">
               <router-link v-if="l.member && !l.member.deleted" :to="`/members/${l.member.id}`" class="cell-link">{{ l.member.name }}</router-link>
               <template v-else>{{ l.member?.name ?? '(삭제된 회원)' }}</template>
-              <span class="sub num">{{ l.member?.phone }} · {{ l.member?.member_no }}</span>
+              <span class="sub num">{{ [l.member?.phone, l.member?.member_no].filter(Boolean).join(' · ') }}</span>
               <span v-if="l.loan_memo" class="sub memo">대출 메모: {{ l.loan_memo }}</span>
               <span v-if="l.return_memo" class="sub memo">반납 메모: {{ l.return_memo }}</span>
             </td>
@@ -456,17 +477,30 @@ const preview = computed(() => callNumberLines(form))
     <p class="cd-note">라벨 출력 화면의 미출력 목록에 다시 넣습니다. 라벨을 출력하고 [잘 나왔어요]를 누르기 전까지 <b>등록중(대출 불가)</b>으로 표시됩니다.<template v-if="meta?.loan"> 지금은 대출 중이라 반납되면 등록중이 됩니다.</template></p>
     <p v-if="guard.dirty.value" class="cd-note">고친 내용이 아직 저장되지 않았습니다. 청구기호를 고쳤다면 먼저 [저장]해야 새 청구기호로 인쇄됩니다.</p>
   </ConfirmDialog>
-  <ConfirmDialog :open="delOpen" title="도서 삭제" :busy="deleting" @confirm="remove" @cancel="delOpen = false">
+  <ConfirmDialog :open="!!unissuedAsk" title="출력하지 않은 등록번호" confirm-label="맞아요, 등록" :danger="false" @confirm="confirmUnissuedOk" @cancel="cancelUnissued">
+    <dl class="cd-meta">
+      <dt>등록번호</dt><dd class="num">{{ normalizeRegNo(form.reg_no) }}</dd>
+      <dt>서명</dt><dd>{{ form.title }}</dd>
+    </dl>
+    <p class="cd-note">아직 바코드 라벨로 출력하지 않은 번호입니다(마지막 출력 <span class="num">{{ barcode ? fmtRegNo(barcode.lastIssued) : '' }}</span>). 책에 붙은 바코드 번호가 맞는지 확인해주세요.</p>
+  </ConfirmDialog>
+  <ConfirmDialog :open="discardOpen" :title="meta?.loan ? '대출 중인 도서 폐기' : '도서 폐기'" confirm-label="폐기" :busy="discarding" @confirm="discard" @cancel="discardOpen = false">
     <dl class="cd-meta">
       <dt>등록번호</dt><dd class="num">{{ form.reg_no }}</dd>
       <dt>서명</dt><dd>{{ form.title }}</dd>
+      <template v-if="meta?.loan">
+        <dt>대출자</dt><dd>{{ meta.loan.member_name }}</dd>
+        <dt>반납 예정</dt><dd class="num" :class="{ late: overdueDays(meta.loan.due_at) > 0 }">{{ fmtDate(meta.loan.due_at) }}<template v-if="overdueDays(meta.loan.due_at) > 0"> (연체 {{ overdueDays(meta.loan.due_at) }}일)</template></dd>
+      </template>
     </dl>
-    <p class="cd-note">되돌릴 수 없습니다. 대출 기록에는 등록번호·서명과 "(삭제된 도서)"로 남습니다.</p>
+    <p v-if="meta?.loan" class="cd-note">지금 <b>대출 중</b>입니다. 폐기하면 이 대출은 <b>오늘 반납</b>으로 끝나고(반납 메모 "도서 폐기") 회원의 대출 권수에서 빠집니다.</p>
+    <p class="cd-note">도서 상태가 폐기로 바뀌어 대출할 수 없고, 메인 도서 검색에도 나오지 않습니다. 책 정보와 대출 기록은 남습니다. 되돌리려면 도서 수정에서 상태를 바꿉니다.</p>
   </ConfirmDialog>
   </div>
 </template>
 
 <style scoped>
+.late { color: var(--red); }
 .memo { color: var(--amber); }
 .layout { display: grid; grid-template-columns: 1fr 280px; gap: 18px; align-items: start; }
 .side { position: sticky; top: 80px; }
@@ -489,6 +523,8 @@ const preview = computed(() => callNumberLines(form))
 .to-print { margin-left: 6px; }
 .reg-tip { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12.5px; color: var(--text-3); }
 .actions { display: grid; gap: 8px; }
+.label-alert { margin: 0 0 4px; padding: 10px 12px; border-radius: 8px; background: var(--brand-soft); font-size: 13.5px; line-height: 1.5; }
+.label-alert a { color: var(--brand-ink); font-weight: 600; white-space: nowrap; }
 @media (max-width: 900px) {
   .layout { grid-template-columns: 1fr; }
   .side { position: static; }

@@ -145,12 +145,20 @@ export const books = {
     b.call_sort_key = callSortKey(b)
     return wait(b)
   },
-  async remove(id) {
+  // DB books_discard와 같은 규칙: 대출 중이면 오늘 반납(메모 "도서 폐기")으로 끝낸 뒤 폐기
+  async discard(id) {
     const b = bookById(id)
     if (!b) return fail('도서를 찾을 수 없습니다.')
-    if (b.status === 'loaned') return fail('대출 중인 도서는 삭제할 수 없습니다.')
-    db.books.splice(db.books.indexOf(b), 1)
-    return wait(true)
+    if (b.status === 'discarded') return fail('이미 폐기된 도서입니다.')
+    const l = activeLoanOf(b.id)
+    if (l) {
+      const now = new Date().toISOString()
+      l.returned_at = now < l.loaned_at ? l.loaned_at : now
+      l.return_memo = l.return_memo ? `${l.return_memo} / 도서 폐기` : '도서 폐기'
+    }
+    b.status = 'discarded'
+    b.hold_reason = null
+    return wait(l ? 1 : 0)
   },
   // ISBN 서지 조회 → 후보 배열. ISBN 하나에 여러 건이 나올 수 있음
   //   (세트 ISBN의 각 권, 판/쇄 차이, KOLIS-NET 참여 도서관마다 다른 분류, KOLIS-NET 쪽 데이터 오류)
@@ -291,14 +299,14 @@ function withJoin(l) {
 }
 
 export const loans = {
-  // dateBy: 'loaned_at'(대출일) | 'returned_at'(반납일). from/to(YYYY-MM-DD)는 그 날짜 기준, to 포함
-  async list({ page = 1, perPage = 20, keyword = '', state = '', dateBy = 'loaned_at', from = '', to = '' } = {}) {
+  // from/to(YYYY-MM-DD, to 포함) = 대출일 기간
+  async list({ page = 1, perPage = 20, keyword = '', state = '', from = '', to = '' } = {}) {
     const kw = keyword.trim().toLowerCase()
     let rows = db.loans
     if (from || to) {
       const f = from ? new Date(`${from}T00:00:00`).getTime() : -Infinity
       const t = to ? new Date(`${to}T00:00:00`).getTime() + DAY : Infinity
-      rows = rows.filter((l) => { const x = l[dateBy] && new Date(l[dateBy]).getTime(); return x && x >= f && x < t })
+      rows = rows.filter((l) => { const x = new Date(l.loaned_at).getTime(); return x && x >= f && x < t })
     }
     if (state === 'active') rows = rows.filter((l) => !l.returned_at)
     else if (state === 'overdue') rows = rows.filter(isOverdue)
@@ -356,6 +364,7 @@ export const loans = {
       const bad = targets.find((b) => !b || b.status !== 'available' || !b.spine_label_printed)
       if (bad) return fail(`"${bad?.title ?? '알 수 없음'}"은(는) 대출할 수 없는 상태입니다(등록중이면 청구기호 라벨을 먼저 출력하세요).`)
       if (!dueAt) return fail('반납 예정일을 지정해주세요.')
+      if (dueAt < fmtDate(new Date())) return fail('반납 예정일은 오늘 이후여야 합니다.')
     }
     const at = nowIso()
     let retAt = at
