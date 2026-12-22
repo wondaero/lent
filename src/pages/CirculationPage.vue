@@ -286,6 +286,9 @@ onActivated(async () => {
   window.addEventListener('keydown', onKey)
   takeHandoff()
   if (isLoan) dropStaleReturners()
+  // 회원을 골라 둔 채 반납 화면에 다녀오면 그 회원의 대출 목록이 바뀌었을 수 있다
+  // (방금 반납한 연체 책 때문에 연체 경고·한도 초과가 잘못 뜨던 문제) → 돌아올 때마다 다시 받는다
+  if (member.value) loadMemberLoans(member.value.id).catch((e) => { resetMember(); toast.error(e) })
   // 회원 화면의 [대출하기]로 들어온 경우(?member=) 그 회원을 선택
   // 주소에서 ?member=는 바로 지운다: 남아 있으면 대출 처리로 회원을 비운 뒤 [뒤로]로 다시 왔을 때 그 회원이 또 선택됨
   const id = isLoan && route.query.member
