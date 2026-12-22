@@ -43,14 +43,6 @@ onMounted(async () => {
   }
 })
 
-// 새 글에서만 분류를 바꿀 수 있다. 사진이 있는데 공지사항으로 바꾸면 사진이 빠지므로 확인
-function setCategory(k) {
-  if (k === form.category) return
-  if (!POST_CATEGORY[k].photos && photos.value.length && !confirm(`${POST_CATEGORY[k].label}에는 사진을 올릴 수 없습니다. 추가한 사진 ${photos.value.length}장을 빼고 바꿀까요?`)) return
-  if (!POST_CATEGORY[k].photos) photos.value = []
-  form.category = k
-}
-
 async function save() {
   invalidTitle.value = !form.title.trim()
   if (invalidTitle.value) return toast('제목을 입력해주세요.', 'error')
@@ -104,10 +96,8 @@ async function remove() {
   <form class="layout" @submit.prevent="save">
     <section class="card">
       <div class="card-head">
-        <h3>{{ isEdit ? `${cat.label} 글` : '새 글' }}</h3>
-        <div v-if="!isEdit" class="seg" role="tablist" aria-label="분류">
-          <button v-for="(c, k) in POST_CATEGORY" :key="k" type="button" role="tab" :aria-selected="form.category === k" :class="{ on: form.category === k }" @click="setCategory(k)">{{ c.label }}</button>
-        </div>
+        <!-- 분류는 게시판 목록에서 보던 탭으로 정해진다(글쓰기 화면의 분류 탭은 없앰, 사용자 결정 2026-12-22) -->
+        <h3>{{ isEdit ? `${cat.label} 글` : `${cat.label} 글쓰기` }}</h3>
       </div>
       <div class="card-body stack">
         <label class="field" :class="{ invalid: invalidTitle }">

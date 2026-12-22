@@ -43,7 +43,7 @@ export const LOGIN_DOMAIN = 'lent.or.kr'
 // 게시판 분류. photos = 사진 첨부 가능(활동만, 사용자 결정)
 export const POST_CATEGORY = {
   notice: { label: '공지사항', photos: false },
-  activity: { label: '활동', photos: true },
+  activity: { label: '도서관 활동', photos: true },
 }
 
 export const POST_STATUS = {
