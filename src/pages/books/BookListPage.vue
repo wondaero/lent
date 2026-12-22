@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onActivated, ref, watch } from 'vue'
+import { normalizeRegNo, parseRegNo } from '@/lib/regNo'
 import { useRouter } from 'vue-router'
 import { books } from '@/api'
 import { BOOK_STATUS, KDC, REGISTERING, bookStatusOf, bookStatusText } from '@/lib/constants'
@@ -16,6 +17,8 @@ defineOptions({ name: 'BookListPage' })
 
 const router = useRouter()
 const { filters, page, rows, total, loading, perPage, load } = usePagedList(books.list, { keyword: '', status: '', category: '', sort: 'recent', from: '', to: '' })
+// 등록번호로 통째로 검색하면 분실·폐기 책도 보이므로(API 규칙) 그때는 안내를 숨긴다
+const showGoneTip = computed(() => !filters.status && parseRegNo(normalizeRegNo(filters.keyword)) == null)
 
 // 등록일 기간(사용자 결정): 최근 1주·1달은 오늘부터 거꾸로(11-10이면 11-04~, 10-11~), 1년은 올해 1월 1일부터.
 // 처음엔 전체: 도서 목록은 주로 서명·청구기호로 책을 찾는 화면이라 기간이 걸려 있으면 "책이 없다"고 착각하기 쉬움.
@@ -132,7 +135,7 @@ onActivated(() => {
 
     <div class="card">
       <div class="card-head">
-        <span class="muted">총 <strong class="num" style="color: var(--text)">{{ num(total) }}</strong>권</span>
+        <span class="muted">총 <strong class="num" style="color: var(--text)">{{ num(total) }}</strong>권<small v-if="showGoneTip" class="gone-tip"> · 분실·폐기 도서 제외(상태에서 선택하면 보입니다)</small></span>
         <div class="head-right">
           <select v-model="filters.sort" class="select sort" aria-label="정렬">
             <option value="recent">최신 등록순</option>
@@ -215,4 +218,5 @@ onActivated(() => {
 .call { white-space: nowrap; }
 .call .mark { display: block; margin-top: 3px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .title { font-weight: 500; overflow-wrap: anywhere; }
+.gone-tip { font-size: 12px; }
 </style>

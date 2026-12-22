@@ -58,3 +58,13 @@ export const POST_PHOTO = { maxSide: 1280, thumbSide: 400, quality: 0.8, maxCoun
 // 도서 등록 화면: 청구기호 라벨 미출력이 이만큼 모이면 "라벨 출력하러 가기" 알림(라벨지 한 장 = 30칸, 사용자 결정 2026-12-12).
 // 알림만 하고 등록은 막지 않는다(라벨 없는 책의 대출은 '등록중'이 이미 막음)
 export const LABEL_SHEET_ALERT = 30
+
+// 등록번호 중복 안내(remote·mock 공용). 분실·폐기 책은 도서 목록 "전체"에 안 보이므로 어디서 찾는지까지 알려 준다
+export function dupRegNoMessage(book) {
+  if (!book) return '이미 사용 중인 등록번호입니다.'
+  const label = BOOK_STATUS[book.status]?.label
+  if (book.status === 'lost' || book.status === 'discarded') {
+    return `${label}된 도서 "${book.title}"의 등록번호입니다. 도서 목록의 상태에서 "${label}"을 고르면 찾을 수 있습니다.`
+  }
+  return `이미 사용 중인 등록번호입니다("${book.title}").`
+}

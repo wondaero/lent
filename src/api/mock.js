@@ -5,7 +5,7 @@ import { trendBuckets, bucketIndex } from './trend'
 import { callSortKey, normalizeAuthorMark, parseCallQuery, hasCallTokens, matchCall } from '@/lib/callNumber'
 import { fmtDate, dueOf, maskName } from '@/lib/format'
 import { fmtRegNo, normalizeRegNo, parseRegNo } from '@/lib/regNo'
-import { POST_CATEGORY, POST_PHOTO } from '@/lib/constants'
+import { POST_CATEGORY, POST_PHOTO, dupRegNoMessage } from '@/lib/constants'
 
 const LATENCY = 80
 const DAY = 86400000
@@ -56,6 +56,8 @@ export const books = {
     if (status === 'registering') rows = rows.filter((b) => b.status === 'available' && !b.spine_label_printed)
     else if (status === 'available') rows = rows.filter((b) => b.status === 'available' && b.spine_label_printed)
     else if (status) rows = rows.filter((b) => b.status === status)
+    // "전체"는 분실·폐기 제외(DB와 같은 규칙). 등록번호를 통째로 검색하면 모두
+    else if (parseRegNo(asReg) == null && label !== 'unprinted') rows = rows.filter((b) => !GONE.has(b.status))
     if (label === 'unprinted') rows = rows.filter((b) => !b.spine_label_printed && !GONE.has(b.status))
     if (category !== '') rows = rows.filter((b) => b.class_no[0] === String(category))
     if (from || to) {
@@ -117,7 +119,8 @@ export const books = {
   async create(data) {
     const reg = normalizeRegNo(data.reg_no)
     if (parseRegNo(reg) == null) return fail('등록번호 형식이 올바르지 않습니다. (예: EM00005724)')
-    if (db.books.some((b) => b.reg_no === reg)) return fail('이미 사용 중인 등록번호입니다.')
+    const dup = db.books.find((b) => b.reg_no === reg)
+    if (dup) return fail(dupRegNoMessage(dup))
     data = { ...data, hold_reason: data.status === 'hold' ? (data.hold_reason || '').trim() : '' }
     if (data.status === 'hold' && !data.hold_reason) return fail('대출보류 사유를 입력해주세요.')
     const row = { ...data, reg_no: reg, id: nextId.books++, status: data.status || 'available', spine_label_printed: false, created_at: nowIso() }
@@ -132,7 +135,8 @@ export const books = {
     if (data.reg_no != null) {
       data = { ...data, reg_no: normalizeRegNo(data.reg_no) }
       if (parseRegNo(data.reg_no) == null) return fail('등록번호 형식이 올바르지 않습니다. (예: EM00005724)')
-      if (db.books.some((x) => x.reg_no === data.reg_no && x.id !== b.id)) return fail('이미 사용 중인 등록번호입니다.')
+      const dup = db.books.find((x) => x.reg_no === data.reg_no && x.id !== b.id)
+      if (dup) return fail(dupRegNoMessage(dup))
     }
     // '대출중'은 대출/반납 처리만 바꾼다(remote.js·DB 트리거와 같은 규칙): 수정 화면의 옛 status로 덮어쓰지 않게
     if (data.status != null && (data.status === 'loaned' || b.status === 'loaned')) {

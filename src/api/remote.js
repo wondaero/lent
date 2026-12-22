@@ -9,7 +9,7 @@ import { trendBuckets, bucketIndex } from './trend'
 import { callSortKey, normalizeAuthorMark, parseCallQuery, hasCallTokens, classPrefix } from '@/lib/callNumber'
 import { fmtDate } from '@/lib/format'
 import { fmtRegNo, normalizeRegNo, parseRegNo } from '@/lib/regNo'
-import { POST_CATEGORY, POST_PHOTO } from '@/lib/constants'
+import { POST_CATEGORY, POST_PHOTO, dupRegNoMessage } from '@/lib/constants'
 
 const BUCKET = 'post-images'
 
@@ -53,6 +53,12 @@ function checkHold(data) {
   return data
 }
 
+// 등록번호가 겹칠 때 어떤 책이 쓰는지 알려 준다. 분실·폐기 책은 도서 목록 "전체"에 안 보여서 "이미 사용 중"만으로는 찾기 어렵다
+async function dupRegNoError(regNo) {
+  const { data: b } = await (await sb()).from('books').select('title, status').eq('reg_no', normalizeRegNo(regNo)).maybeSingle()
+  return new Error(dupRegNoMessage(b))
+}
+
 export const books = {
   // sort: 'recent'(최신 등록) | 'call'(청구기호 = 서가 순서) | 'title'
   // from/to(YYYY-MM-DD, to 포함) = 등록일 기간
@@ -75,6 +81,9 @@ export const books = {
     if (status === 'registering') query = query.eq('status', 'available').eq('spine_label_printed', false)
     else if (status === 'available') query = query.eq('status', 'available').eq('spine_label_printed', true)
     else if (status) query = query.eq('status', status)
+    // "전체"는 서가에 있는 책만: 분실·폐기는 상태 필터에서 골라야 보인다(사용자 결정 2026-12-22).
+    // 단 등록번호를 통째로 검색하면 모두 보여 준다(번호를 아는 책이 "없음"으로 나오면 헷갈림)
+    else if (parseRegNo(asReg) == null && label !== 'unprinted') query = query.not('status', 'in', '(lost,discarded)')
     // 라벨 미출력: 분실·폐기 책은 라벨이 필요 없다(라벨 뽑기 전에 폐기한 책이 목록에 영원히 남지 않게)
     if (label === 'unprinted') query = query.eq('spine_label_printed', false).not('status', 'in', '(lost,discarded)')
     if (category !== '') query = query.like('class_no', `${category}%`)
@@ -123,7 +132,7 @@ export const books = {
     data.author_mark = normalizeAuthorMark(data.author_mark)
     data.call_sort_key = callSortKey(data)
     const { data: row, error } = await (await sb()).from('books').insert({ ...data, spine_label_printed: false }).select().single()
-    if (error?.code === '23505') throw new Error('이미 사용 중인 등록번호입니다.')
+    if (error?.code === '23505') throw await dupRegNoError(data.reg_no)
     if (error) throw toError(error)
     return row
   },
@@ -146,7 +155,7 @@ export const books = {
     data.author_mark = normalizeAuthorMark(next.author_mark)
     data.call_sort_key = callSortKey({ ...next, author_mark: data.author_mark })
     const { data: row, error } = await (await sb()).from('books').update(data).eq('id', id).select().single()
-    if (error?.code === '23505') throw new Error('이미 사용 중인 등록번호입니다.')
+    if (error?.code === '23505') throw await dupRegNoError(data.reg_no)
     if (error) throw toError(error)
     return row
   },
