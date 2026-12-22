@@ -67,7 +67,7 @@ onActivated(load)
             <tr v-for="m in rows" :key="m.id" class="clickable" @click="router.push(`/members/${m.id}`)">
               <td class="nowrap num muted">{{ m.member_no }}</td>
               <td class="nowrap"><strong>{{ m.name }}</strong></td>
-              <td class="nowrap num">{{ m.phone }}</td>
+              <td class="nowrap num">{{ m.phone || '-' }}</td>
               <td class="c nowrap num">
                 <span :class="{ full: m.active_loans >= m.loan_limit }">{{ m.active_loans }} / {{ m.loan_limit }}</span>
                 <span v-if="m.overdue_count" class="badge red" style="margin-left: 6px">연체 {{ m.overdue_count }}</span>

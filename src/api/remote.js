@@ -149,12 +149,10 @@ export const books = {
     if (error) throw toError(error)
     return row
   },
-  async remove(id) {
-    const b = await books.get(id)
-    if (b.status === 'loaned') throw new Error('대출 중인 도서는 삭제할 수 없습니다.')
-    // 대출 기록은 남는다(book_id만 비고 등록번호·서명은 기록에 저장돼 있음)
-    await run((await sb()).from('books').delete().eq('id', id))
-    return true
+  // 폐기(삭제 대신, 사용자 결정 2026-12-22). 대출 중이면 그 대출을 오늘 반납으로 끝낸다 → 끝낸 대출 건수
+  async discard(id) {
+    const { data } = await run((await sb()).rpc('books_discard', { p_id: +id }))
+    return data
   },
   // ISBN 서지 조회(Edge Function isbn-lookup = KOLIS-NET 프록시) → 후보 배열 + total
   async lookupIsbn(isbn) {

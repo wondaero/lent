@@ -341,7 +341,7 @@ const summary = computed(() => [returns.value.length && `반납 ${returns.value.
                 <!-- 이름만 배지로. 2권 이상 반납했을 때만 알림 숫자 표시(파랑 = 반납 색). 동명이인은 마우스 오버로 전화번호 확인 -->
                 <button
                   v-for="b in borrowers.slice(0, 4)" :key="b.id" class="who"
-                  :title="`${b.name} · ${b.phone}${b.count > 1 ? ` · 반납 ${b.count}권` : ''}`"
+                  :title="`${b.name} · ${b.phone || `회원번호 ${b.member_no}`}${b.count > 1 ? ` · 반납 ${b.count}권` : ''}`"
                   @click="pickBorrower(b.id)"
                 >
                   {{ b.name }}
@@ -353,7 +353,7 @@ const summary = computed(() => [returns.value.length && `반납 ${returns.value.
                 <li v-for="m in memberResults" :key="m.id">
                   <button @click="selectMember(m)">
                     <strong>{{ m.name }}</strong>
-                    <span class="muted num">{{ m.phone }} · {{ m.member_no }}</span>
+                    <span class="muted num">{{ [m.phone, m.member_no].filter(Boolean).join(' · ') }}</span>
                     <span class="num">{{ m.active_loans }}/{{ m.loan_limit }}</span>
                   </button>
                 </li>
@@ -366,7 +366,7 @@ const summary = computed(() => [returns.value.length && `반납 ${returns.value.
                 <div class="member-card">
                   <div>
                     <router-link :to="`/members/${member.id}`" class="name">{{ member.name }}</router-link>
-                    <span class="muted num small phone">{{ member.phone }} · {{ member.member_no }}</span>
+                    <span class="muted num small phone">{{ [member.phone, member.member_no].filter(Boolean).join(' · ') }}</span>
                   </div>
                   <div class="quota num" :class="{ warn: overLimit }">
                     처리 후 <strong>{{ afterCount }}</strong> / {{ member.loan_limit }}권

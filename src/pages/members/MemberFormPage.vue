@@ -70,7 +70,8 @@ function onPhone(e) {
 function validate() {
   const e = {}
   if (!form.name.trim()) e.name = true
-  if (!/^\d{2,3}-\d{3,4}-\d{4}$/.test(form.phone)) e.phone = true
+  // 전화번호는 선택(전화가 없는 회원도 있음, 사용자 결정 2026-12-22). 적었으면 형식은 맞아야 한다
+  if (form.phone && !/^\d{2,3}-\d{3,4}-\d{4}$/.test(form.phone)) e.phone = true
   if (!(+form.loan_limit >= 1)) e.loan_limit = true
   if (!(+form.loan_days >= 1)) e.loan_days = true
   errors.value = e
@@ -155,7 +156,7 @@ function loanState(l) {
             <input v-model="form.name" class="input" />
           </label>
           <label class="field" :class="{ invalid: errors.phone }">
-            <span>전화번호<b class="req">*</b></span>
+            <span>전화번호</span>
             <input :value="form.phone" class="input num" inputmode="tel" placeholder="010-0000-0000" @input="onPhone" />
           </label>
           <label class="field">

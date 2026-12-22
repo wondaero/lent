@@ -145,12 +145,20 @@ export const books = {
     b.call_sort_key = callSortKey(b)
     return wait(b)
   },
-  async remove(id) {
+  // DB books_discard와 같은 규칙: 대출 중이면 오늘 반납(메모 "도서 폐기")으로 끝낸 뒤 폐기
+  async discard(id) {
     const b = bookById(id)
     if (!b) return fail('도서를 찾을 수 없습니다.')
-    if (b.status === 'loaned') return fail('대출 중인 도서는 삭제할 수 없습니다.')
-    db.books.splice(db.books.indexOf(b), 1)
-    return wait(true)
+    if (b.status === 'discarded') return fail('이미 폐기된 도서입니다.')
+    const l = activeLoanOf(b.id)
+    if (l) {
+      const now = new Date().toISOString()
+      l.returned_at = now < l.loaned_at ? l.loaned_at : now
+      l.return_memo = l.return_memo ? `${l.return_memo} / 도서 폐기` : '도서 폐기'
+    }
+    b.status = 'discarded'
+    b.hold_reason = null
+    return wait(l ? 1 : 0)
   },
   // ISBN 서지 조회 → 후보 배열. ISBN 하나에 여러 건이 나올 수 있음
   //   (세트 ISBN의 각 권, 판/쇄 차이, KOLIS-NET 참여 도서관마다 다른 분류, KOLIS-NET 쪽 데이터 오류)
