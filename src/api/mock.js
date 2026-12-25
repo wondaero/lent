@@ -413,8 +413,8 @@ export const stats = {
       const b = bookById(l.book_id)
       if (b) {
         const k = b.title.replace(/\s/g, '')
-        const e = books.get(k) || { title: b.title, author: b.author, loans: 0, ids: new Set() }
-        e.loans++; e.ids.add(b.id); books.set(k, e)
+        const e = books.get(k) || { title: b.title, author: b.author, loans: 0 }
+        e.loans++; books.set(k, e)
       }
       const m = memberById(l.member_id)
       if (m && !m.deleted_at) {
@@ -424,7 +424,10 @@ export const stats = {
     }
     const top = (arr) => arr.sort((a, b) => b.loans - a.loans).slice(0, limit)
     return wait({
-      books: top([...books.values()]).map(({ ids, ...e }) => ({ ...e, copies: ids.size })),
+      // 소장 = 지금 장서에 있는 같은 서명 복본 수(분실·폐기 제외, DB와 같게)
+      books: top([...books.entries()].map(([k, e]) => ({ k, ...e }))).map(({ k, ...e }) => ({
+        ...e, copies: db.books.filter((x) => !GONE.has(x.status) && x.title.replace(/\s/g, '') === k).length,
+      })),
       members: top([...members.values()]),
     })
   },
