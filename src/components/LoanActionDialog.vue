@@ -37,8 +37,10 @@ async function submit() {
       await loans.extend(props.loan.id, date.value)
       toast(`${fmtDate(date.value)}까지 연장했습니다.`)
     } else {
-      await loans.process({ returnIds: [props.loan.id], returnDate: date.value })
-      toast(late.value ? `반납했습니다. (연체 ${late.value}일)` : '반납했습니다.')
+      const r = await loans.process({ returnIds: [props.loan.id], returnDate: date.value })
+      // 화면을 열어 둔 사이 다른 곳(반납 화면·다른 PC)에서 이미 반납됐으면 DB가 건너뛴다 → "반납했습니다"라고 하지 않는다
+      if (!r.returned) toast('이미 반납된 대출입니다. 목록을 새로 불러옵니다.', 'error')
+      else toast(late.value ? `반납했습니다. (연체 ${late.value}일)` : '반납했습니다.')
     }
     emit('done')
   } catch (e) {

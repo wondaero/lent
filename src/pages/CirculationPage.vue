@@ -250,7 +250,10 @@ async function processQueue(mode = 'all', overdueOk = false) {
       memo: memo.value,
     })
     const parts = [r.returned && `반납 ${r.returned}권`, r.loaned && `${who.name}님 대출 ${r.loaned}권 (~${dueDate.value})`].filter(Boolean)
-    toast(`${parts.join(' · ')} 완료`)
+    // 목록에 모아 둔 사이 다른 곳에서 이미 반납된 책은 DB가 건너뛴다 → 몇 권인지 알린다
+    const skipped = returns.value.filter((q) => sent.has(q)).length - (r.returned || 0)
+    if (parts.length) toast(`${parts.join(' · ')} 완료${skipped > 0 ? ` (이미 반납된 ${skipped}권은 건너뜀)` : ''}`)
+    else toast(`이미 반납된 도서입니다(${skipped}권). 처리할 것이 없습니다.`, 'error')
     queue.value = queue.value.filter((q) => !sent.has(q))
     if (r.returned) {
       // 방금 반납한 분들 → 대출 화면의 "반납한 분이 빌리시나요?" 배지
